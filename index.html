@@ -1,6 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Электронный дневник репетитора</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Дневник репетитора</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#F0F7FF;color:#0f172a;font:15px/1.5 system-ui,sans-serif}
 header,main{max-width:1000px;margin:auto;padding:12px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -12,14 +11,10 @@ input,select,textarea{font:inherit;width:100%;padding:8px;border:1px solid #cbd5
 input[type=checkbox]{width:auto}textarea{min-height:64px}.tag{background:#E0F2FE;border-radius:20px;padding:1px 9px;font-size:13px}
 .trial{background:#f3e8ff;color:#6b21a8}.hard{border:2px solid #0EA5E9}.pre{white-space:pre-line}[hidden]{display:none!important}
 </style></head><body>
-<div id="auth" class="box" style="max-width:380px;margin:12vh auto" hidden><h2>📘 Дневник репетитора</h2>
-<input id="email" type="email" placeholder="Email"><input id="pass" type="password" placeholder="Пароль (от 6 символов)">
-<div class="row"><button class="main" onclick="login()">Войти</button><button onclick="signup()">Зарегистрироваться</button></div><p id="msg"></p></div>
-<div id="diary" hidden><header class="row"><button onclick="libOpen=false;sid=null;render()">📘 Ученики</button><button onclick="libOpen=true;sid=null;render()">📚 Библиотека материалов</button><b id="status"></b>
-<button onclick="refresh()">☁️ Обновить из облака</button><button onclick="copy(JSON.stringify(db))">📋 Копировать базу (JSON)</button><button onclick="importDlg()">📥 Вставить базу</button><button onclick="aiDlg()">⚙️ Настройки ИИ и Облака</button><button onclick="logout()">🚪 Выйти</button></header><main id="app"></main></div>
+<div id="diary"><header class="row"><button onclick="libOpen=false;sid=null;render()">📘 Ученики</button><button onclick="libOpen=true;sid=null;render()">📚 Библиотека материалов</button><b id="status">💾 Локальный режим</b>
+<button onclick="copy(JSON.stringify(db))">📋 Копировать базу (JSON)</button><button onclick="importDlg()">📥 Вставить базу</button><button onclick="aiDlg()">⚙️ Настройки ИИ и Таблицы</button></header><main id="app"></main></div>
 <dialog id="dlg"></dialog>
 <script>
-const sb=supabase.createClient("https://qsvuakizxsppbfketjnq.supabase.co","sb_publishable_DqGu1yYr-XXiaPdvXnV_aA_oJhyp_h_");
 const BOOKS={
 'Get Involved!':'Free time|Present Simple|hang out,be keen on,take up;Daily routine|Present Continuous|oversleep,catch up on,deadline;Nature|Past Simple, used to|endangered,habitat,protect;Health|should, must, have to|exhausted,stay up late,take a nap;Travel|Past Continuous|set off,crowded,get lost;Technology|will, going to|gadget,replace,convenient;Media|Comparatives|reliable,influence,persuade;Revision|Units 1–7|summarize,compare,disagree',
 'Outcomes':'Jobs|Present tenses|well-paid,cope with,apply for;Shopping|Past Simple|bargain,refund,afford;Travel|Quantifiers|traffic jam,delayed,commute;Food|Present Perfect|spicy,portion,starving;Sport|Future plans|work out,injury,give up;Home|have to|suburbs,landlord,spacious;Health|Conditionals|recover,symptom,stressful;Revision|Functional language|negotiate,complain,recommend',
@@ -29,145 +24,144 @@ const BOOKS={
 BOOKS['Speakout']='Identity|Question forms|background,keep in touch,fluent;Stories|Narrative tenses|plot,witness,unexpected;Decisions|Future forms|opportunity,achieve,long-term;Work|must, should|salary,colleague,self-employed;Solutions|Comparatives|break down,recharge,essential;Emotions|Conditionals|anxious,relieved,cheer up;Success|Present Perfect|overcome,talent,succeed;Review|Mixed|debate,justify,reflect';
 BOOKS['English File']='Family|Present tenses|moody,reliable,affectionate;Money|Present Perfect|inherit,owe,save up;Transport|Comparatives|rush hour,pedestrian,avoid;Manners|Modals|rude,hang up,polite;Relationships|used to|break up,lose touch,referee;Cinema|Passive|sequel,subtitles,review;Education|Conditionals|revise,strict,cosy;Check|Mixed|react,paraphrase,confirm';
 
-let user=null,db={students:[]},sid=null,tab=0,cloudOk=false,saving=false,again=false;
 const $=i=>document.getElementById(i),V=i=>$(i).value.trim();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const list=s=>String(s||'').split(/[,;]/).map(x=>x.trim()).filter(Boolean),uniq=a=>[...new Set(a)];
-const today=()=>new Date().toLocaleDateString('sv'),cur=()=>db.students.find(s=>s.id===sid);
-const LS=()=>'diary_'+user.id,status=t=>$('status').textContent=t;
+const today=()=>new Date().toLocaleDateString('sv');
 const store=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 
+let db=read('diary_local');
+if(!db||!db.students){
+  for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i);
+    if(k&&k.startsWith('diary_')&&!k.endsWith('_dirty')&&k!=='diary_ai'){
+      const candidate=read(k);
+      if(candidate&&Array.isArray(candidate.students)){db=candidate;break;}
+    }
+  }
+}
+if(!db||!Array.isArray(db.students))db={students:[],library:[]};
+db.library=db.library||[];
+
+let sid=null,tab=0,libOpen=false,pickLv='A1';
+const cur=()=>db.students.find(s=>s.id===sid);
+const status=t=>$('status').textContent=t;
+
 /* Резерв в Google Таблицах */
-const GS_URL='https://script.google.com/macros/s/AKfycbx_04na0XIZ7gL4ISaWJVO13hQf0v4g1gNf4ZQEa2gCeVKcPX2CiD5yTVv9n-93pPI/exec';
+const GS_URL='https://google.com';
+const ai=()=>read('diary_ai')||{};
 const gsUrl=()=>ai().gs??GS_URL;
-/* пустую базу не отправляем, чтобы не затереть резервную копию */
 function backupToSheets(){const url=gsUrl();if(!url||!db.students.length)return;
 fetch(url,{method:'POST',mode:'no-cors',body:JSON.stringify({rawState:db,students:db.students})}).catch(e=>console.warn('Google Таблица:',e))}
-const validDb=d=>Array.isArray(d?.students)&&d.students.every(s=>s.id&&s.name&&Array.isArray(s.journal)&&Array.isArray(s.words)&&Array.isArray(s.roadmap));
-async function restoreFromSheets(){const url=V('gs'),owner=user.id;if(!url)return alert('Укажите URL скрипта');$('gsb').disabled=true;
-try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);let d=await r.json();
-d=d.rawState??d.data??d;if(typeof d==='string')d=JSON.parse(d);d=d.rawState??d;
-if(!validDb(d)||!d.students.length)throw Error('в ответе нет базы этого дневника');
-if(user?.id===owner&&confirm(`Заменить текущую базу копией из Таблицы? Учеников в копии: ${d.students.length}`)){db=d;sid=null;$('dlg').close();done()}}
-catch(e){alert('Не удалось восстановить: '+e.message)}
-if($('gsb'))$('gsb').disabled=false}
 
-/* Вход и облако */
-const creds=()=>({email:V('email'),password:$('pass').value});
-async function login(){const{error}=await sb.auth.signInWithPassword(creds());if(error)$('msg').textContent='Не удалось войти: '+error.message}
-async function signup(){const{data,error}=await sb.auth.signUp(creds());$('msg').textContent=error?error.message:data.session?'':'Проверьте почту и подтвердите адрес, затем нажмите «Войти».'}
-async function logout(){if(read(LS()+'_dirty')&&!confirm('Есть изменения, не отправленные в облако. Они останутся в этом браузере. Выйти?'))return;await sb.auth.signOut()}
-sb.auth.onAuthStateChange((e,session)=>setTimeout(()=>{
-const u=session?.user||null;if(u&&user&&u.id===user.id)return;
-user=u;db={students:[]};sid=null;cloudOk=false;$('app').innerHTML='';$('dlg').close();
-$('auth').hidden=!!u;$('diary').hidden=!u;if(u)load();
-}));
-async function load(){
-const owner=user.id;status('⏳ Загружаю...');
-const{data,error}=await sb.from('user_diary').select('data').eq('user_id',owner).single();
-if(user?.id!==owner)return;
-const local=read(LS());
-if(error&&error.code!=='PGRST116'){cloudOk=false;db=local||{students:[]};status('⚠️ Облако недоступно: '+error.message);return render()}
-cloudOk=true;db=data?.data?.students?data.data:{students:[]};
-if(local&&read(LS()+'_dirty')&&confirm('В этом браузере есть неотправленные изменения. Отправить их в облако (заменят облачную версию)?')){db=local;save()}
-else{store(LS(),JSON.stringify(db));store(LS()+'_dirty','false');status('☁️ Синхронизировано')}
-render();
-}
-function refresh(){if(!read(LS()+'_dirty')||confirm('Неотправленные изменения могут замениться облачными. Продолжить?')){store(LS()+'_dirty','false');load()}}
-async function save(){
-store(LS(),JSON.stringify(db));store(LS()+'_dirty','true');
-backupToSheets();
-if(!cloudOk)return status('⚠️ Сохранено только локально. Нажмите «Обновить из облака»');
-if(saving){again=true;return}
-saving=true;status('⏳ Сохраняю...');let error;const owner=user.id;
-do{again=false;({error}=await sb.from('user_diary').upsert({user_id:owner,data:db,updated_at:new Date()}))}while(again&&!error&&user?.id===owner);
-saving=false;if(user?.id!==owner)return;
-if(!error)store(LS()+'_dirty','false');
-status(error?'⚠️ Только локально: '+error.message:'☁️ Синхронизировано');
+function save(){
+  store('diary_local',JSON.stringify(db));
+  backupToSheets();
+  status('💾 Сохранено ('+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+')');
 }
 const done=()=>{save();render()};
 
 /* Ученики */
-const roadmap=b=>BOOKS[b].split(';').map(x=>{const[title,grammar,v]=x.split('|');return{title,grammar,vocab:v.split(','),done:false}});
+const roadmap=b=>BOOKS[b]?BOOKS[b].split(';').map(x=>{const[title,grammar,v]=x.split('|');return{title,grammar,vocab:v.split(','),done:false}}):[];
 const opts=(a,v)=>a.map(x=>`<option ${x==v?'selected':''}>${x}</option>`).join('');
 const inp=(l,i,v='')=>`<label>${l}<input id="${i}" value="${esc(v)}"></label>`;
 const area=(l,i)=>`<label>${l}<textarea id="${i}"></textarea></label>`;
-function dialog(h){$('dlg').innerHTML=h+'<button onclick="$(\'dlg\').close()">Закрыть</button>';$('dlg').showModal()}
+function dialog(h){$('dlg').innerHTML=h+'<br><br><button onclick="$(\'dlg\').close()">Закрыть</button>';$('dlg').showModal()}
+
 function studentDlg(edit){const s=edit?cur():{};dialog(`<h3>Ученик</h3>${inp('Имя ученика *','n',s.name)}${inp('Имя родителя (взрослому — своё имя) *','p',s.parent)}${inp('Возраст или класс *','a',s.age)}
 <label>CEFR<select id="l">${opts(['Starter','A1','A1+','A2','B1','B2','C1'],s.level||'A2')}</select></label><label>Программа<select id="b">${opts(Object.keys(BOOKS),s.book)}</select></label>
-<label>Длительность, мин<select id="d">${opts([30,55],s.dur||55)}</select></label>${inp('Главная цель *','g',s.goal)}<label><input type="checkbox" id="t" ${s.trial?'checked':''}> Пробный ученик (Trial)</label><br><button class="main" onclick="saveStudent(${!!edit})">Сохранить</button> `)}
+<label>Длительность, мин<select id="d">${opts([30,55],s.dur||55)}</select></label>${inp('Главная цель *','g',s.goal)}<label><input type="checkbox" id="t" ${s.trial?'checked':''}> Пробный ученик (Trial)</label><br><button class="main" onclick="saveStudent(${!!edit})">Сохранить</button>`)}
+
 function saveStudent(edit){
 if(['n','p','a','g'].some(i=>!V(i)))return alert('Заполните все поля со звёздочкой');
 let s=edit?cur():{id:'s'+Date.now(),journal:[],words:[]};
 if(!s.roadmap||(s.book!==V('b')&&confirm('Заменить маршрут на новую программу?')))s.roadmap=roadmap(V('b'));
 Object.assign(s,{name:V('n'),parent:V('p'),age:V('a'),level:V('l'),book:V('b'),dur:+V('d'),goal:V('g'),trial:$('t').checked});
 if(!edit){db.students.push(s);sid=s.id;tab=0}$('dlg').close();done()}
+
 function del(id){if(confirm('Удалить ученика?')){db.students=db.students.filter(s=>s.id!==id);sid=null;done()}}
 function promote(){cur().trial=false;done()}
 
-function render(){
-const s=cur(),badge=x=>x.trial?'<span class="tag trial">Пробный</span>':'';
-if(!s){$('app').innerHTML=db.students.length?`<p><button class="main" onclick="studentDlg()">+ Добавить ученика</button></p><div class="grid">${db.students.map(x=>`<div class="box"><h3>${esc(x.name)} ${badge(x)}</h3><p>${esc(x.age)}, ${x.level}, ${esc(x.book)}, уроков: ${x.journal.length}</p><button class="main" onclick="sid='${esc(x.id)}';tab=0;render()">Открыть</button> ${x.trial?`<button onclick="del('${esc(x.id)}')">Удалить</button>`:''}</div>`).join('')}</div>`:'<div class="box"><p>Учеников пока нет.</p><button class="main" onclick="studentDlg()">+ Добавить первого ученика</button></div>';return}
-$('app').innerHTML=`<div class="box"><h2>${esc(s.name)} ${badge(s)}</h2><p>Родитель: ${esc(s.parent)}. Возраст/класс: ${esc(s.age)}. ${s.level}, ${esc(s.book)}, ${s.dur} мин.<br>Цель: ${esc(s.goal)}</p><button onclick="studentDlg(1)">✏️ Редактировать</button> ${s.trial?'<button onclick="promote()">✅ В постоянные</button>':''} <button onclick="del('${esc(s.id)}')">Удалить</button></div>
-<div class="row box">${['Маршрут и Спираль слов','Журнал и ДЗ','Копилка лексики','Speaking-проверка','Отчет за месяц'].map((t,i)=>`<button class="${i==tab?'main':''}" onclick="tab=${i};render()">${t}</button>`).join('')}</div>${views[tab](s)}`;
-}
-
 /* Маршрут и спираль */
-const hard=s=>s.words.filter(w=>w.hard).map(w=>w.w);
+const hard=s=>(s.words||[]).filter(w=>w.hard).map(w=>w.w);
 const STAGES=['Урок +1, «Троянский конь»: спрячьте слова в примеры новой грамматики','Урок +2, Forced Output: ролевой кейс, где без этих слов не решить задачу','Урок +3, финальный сюжет: связная история с этими словами'];
 function plan(s,l,i){
-const open=s.roadmap.map((x,n)=>x.done?-1:n).filter(n=>n>=0),k=open.indexOf(i),h=hard(s).join(', ');
+const open=(s.roadmap||[]).map((x,n)=>x.done?-1:n).filter(n=>n>=0),k=open.indexOf(i),h=hard(s).join(', ');
 const review=h&&k>=0&&k<3?STAGES[k]+': '+h:'';
 const t=s.dur==30?['0–5','5–13','13–25','25–30']:['0–8','8–28','28–47','47–55'];
-return{review,text:`${t[0]} мин: разминка по теме «${l.title}»\n${t[1]} мин: ${l.grammar}, слова: ${l.vocab.join(', ')}\n${t[2]} мин: задача в парах с учителем под цель «${s.goal}»\n${t[3]} мин: Exit Ticket и ДЗ`}}
+return{review,text:`${t[0]} мин: разминка по теме «${l.title}»\n${t[1]} мин: ${l.grammar}, слова: ${(l.vocab||[]).join(', ')}\n${t[2]} мин: задача в парах с учителем под цель «${s.goal}»\n${t[3]} мин: Exit Ticket и ДЗ`}}
 function lessonPrompt(i){const s=cur(),l=s.roadmap[i],p=plan(s,l,i);copy(`Составь задания (CLT, Task-Based Learning) на ${s.dur} мин. Ученик: ${s.age}, ${s.level}, цель: ${s.goal}.\nТема: ${l.title}. ${l.grammar}.\n${p.text}\n${p.review}`)}
 function move(i,d){const r=cur().roadmap;if(r[i+d]){[r[i],r[i+d]]=[r[i+d],r[i]];done()}}
 function theme(i){const title=prompt('Тема праздничного или тематического урока');if(!title)return;cur().roadmap.splice(i,0,{title,grammar:'Повторение в речи',vocab:list(prompt('Слова через запятую')),done:false});done()}
 
 /* Журнал */
-function addWords(s,all,struggle){uniq([...all,...struggle]).forEach(w=>{let x=s.words.find(y=>y.w.toLowerCase()===w.toLowerCase());if(!x)s.words.push(x={w,hard:false,sel:false});if(struggle.some(y=>y.toLowerCase()===w.toLowerCase()))x.hard=x.sel=true})}
+function addWords(s,all,struggle){s.words=s.words||[];uniq([...all,...struggle]).forEach(w=>{let x=s.words.find(y=>y.w.toLowerCase()===w.toLowerCase());if(!x)s.words.push(x={w,hard:false,sel:false});if(struggle.some(y=>y.toLowerCase()===w.toLowerCase()))x.hard=x.sel=true})}
 function addEntry(s,e){e.vocab=uniq([...(e.vocab||[]),...(e.hard||[])]);e.hard=e.hard||[];s.journal.unshift(e);addWords(s,e.vocab,e.hard);done()}
-function addLesson(){if(!V('jt'))return alert('Укажите тему');delete db.drafts?.[sid];addEntry(cur(),{date:V('jd'),topic:V('jt'),grade:V('jg'),weak:V('jw'),vocab:list(V('jv')),hard:list(V('jh')),errors:V('je'),notes:V('jn')})}
-/* Без ИИ парсер понимает пометки вида «тема: ...», «дз: 4», «просели: a, b» */
+function addLesson(){if(!V('jt'))return alert('Укажите тему');if(db.drafts)delete db.drafts[sid];addEntry(cur(),{date:V('jd'),topic:V('jt'),grade:V('jg'),weak:V('jw'),vocab:list(V('jv')),hard:list(V('jh')),errors:V('je'),notes:V('jn')})}
+
 function parse(t){const f=r=>(t.match(new RegExp('(?:^|[\\n.;])\\s*(?:'+r+')\\s*[:—-]?\\s+([^\\n.]+)','i'))||[])[1]?.trim()||'';
-const g=t.match(/(?:дз|домашк\S*)\D{0,12}([345])(?!\d)/i);
+const g=t.match(/(?:дз|домашк\S*)\D{0,12}([345])(?!\d)/i); 
 return{topic:f('тема|проходили|разбирали')||t.split(/[\n.]/)[0].slice(0,60),grade:/не (с)?делал|не выполн/i.test(t)?'Не выполнено':g?g[1]:'',weak:f('в дз просел[оа]?'),vocab:list(f('лексика|слова урока|новые слова')),hard:list(f('не запомнил(?:а|ись|ась)?|просели(?: слова)?|путает слова')),errors:f('ошибки'),notes:t}}
 async function chaos(){const t=V('chaos'),s=cur();if(!t)return;$('cb').disabled=true;
-try{let e=parse(t);if(ai().key){const r=await ask('Верни только JSON {"topic":"","grade":"5|4|3|Не выполнено","weak":"","vocab":[],"hard":[],"errors":"","notes":""} по заметке. Ничего не выдумывай.\n'+t);e=JSON.parse(r.replace(/^[^{]*|[^}]*$/g,''))}
+try{let e=parse(t);if(ai().key){const r=await ask('Верни только JSON {"topic":"","grade":"5|4|3|Не выполнено","weak":"","vocab":[],"hard":[],"errors":"","notes":""} по заметке. Ничего не выдумывай.\n'+t);e=JSON.parse(r.replace(/^[^{]|[^}]$/g,''))}
 addEntry(s,{...e,date:today(),notes:e.notes||t})}catch(x){alert('Не разобрано: '+x.message);$('cb').disabled=false}}
-
-/* ИИ: ключ хранится только в этом браузере */
-const ai=()=>read('diary_ai')||{};
-function aiDlg(){const a=ai();dialog(`<h3>Настройки ИИ и Облака</h3>${inp('Адрес API','au',a.url||'https://api.openai.com/v1/chat/completions')}${inp('Модель','am',a.model||'gpt-4o-mini')}<label>API-ключ<input id="ak" type="password" value="${esc(a.key)}"></label>${inp('URL скрипта Google Таблицы (Резервное облако)','gs',gsUrl())}<button class="main" onclick="store('diary_ai',JSON.stringify({url:V('au'),model:V('am'),key:V('ak'),gs:V('gs')}));$('dlg').close()">Сохранить</button> <button id="gsb" onclick="restoreFromSheets()">📥 Восстановить базу из Google Таблицы</button> `)}
+/* ИИ и Google Таблица */
+function aiDlg(){const a=ai();dialog(<h3>Настройки ИИ и Таблицы</h3>${inp('Адрес API','au',a.url||'https://openai.com')}${inp('Модель','am',a.model||'gpt-4o-mini')}<label>API-ключ<input id="ak" type="password" value="${esc(a.key)}"></label>${inp('URL скрипта Google Таблицы','gs',gsUrl())}<button class="main" onclick="store('diary_ai',JSON.stringify({url:V('au'),model:V('am'),key:V('ak'),gs:V('gs')}));$('dlg').close()">Сохранить</button> <button id="gsb" onclick="restoreFromSheets()">📥 Загрузить из Google Таблицы</button>)}
 async function ask(p){const a=ai(),r=await fetch(a.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.key},body:JSON.stringify({model:a.model,messages:[{role:'user',content:p}]})});if(!r.ok)throw Error('HTTP '+r.status);return(await r.json()).choices[0].message.content}
-
-/* Speaking и отчет */
-const speakWords=s=>s.words.filter(w=>w.sel).map(w=>w.w);
-const speakText=s=>{const w=speakWords(s).join(', '),j=s.journal.slice(0,8);return`Speaking-проверка, ${s.dur} мин, ${s.level}\nСлова: ${w}\n\n1. Разминка без перевода: объясни слово по-английски, приведи пример.\n2. Вопросы: расскажи о своей неделе и планах, используя эти слова.\n3. Forced Output: выбери один из двух вариантов по цели «${s.goal}» и убеди меня, используя минимум 4 слова.\n4. Ошибки с уроков: ${uniq(j.map(x=>x.errors).filter(Boolean)).join('; ')||'не записаны'}\n5. Из ДЗ: ${uniq(j.map(x=>x.weak).filter(Boolean)).join('; ')||'не записано'}`};
+async function restoreFromSheets(){const url=V('gs');if(!url)return alert('Укажите URL скрипта');$('gsb').disabled=true;
+try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);let d=await r.json();
+d=d.rawState??d.data??d;if(typeof d==='string')d=JSON.parse(d);d=d.rawState??d;
+if(!Array.isArray(d?.students)||!d.students.length)throw Error('в Таблице пусто или неверный формат');
+if(confirm(Заменить текущую базу копией из Таблицы? Учеников: ${d.students.length})){d.library=d.library||db.library||[];db=d;sid=null;$('dlg').close();done()}}
+catch(e){alert('Не удалось загрузить: '+e.message)}
+if($('gsb'))$('gsb').disabled=false}
+/* Speaking и отчёт /
+const speakWords=s=>(s.words||[]).filter(w=>w.sel).map(w=>w.w);
+const speakText=s=>{const w=speakWords(s).join(', '),j=(s.journal||[]).slice(0,8);returnSpeaking-проверка, ${s.dur} мин, ${s.level}\nСлова: ${w}\n\n1. Разминка без перевода: объясни слово по-английски, приведи пример.\n2. Вопросы: расскажи о своей неделе и планах, используя эти слова.\n3. Forced Output: выбери один из двух вариантов по цели «${s.goal}» и убеди меня, используя минимум 4 слова.\n4. Ошибки с уроков: ${uniq(j.map(x=>x.errors).filter(Boolean)).join('; ')||'не записаны'}\n5. Из ДЗ: ${uniq(j.map(x=>x.weak).filter(Boolean)).join('; ')||'не записано'}};
 async function genCases(){const s=cur();if(!speakWords(s).length)return alert('Сначала выберите слова');const p='Придумай свежие вопросы и ролевые кейсы для урока:\n'+speakText(s);if(!ai().key)return copy(p);
 try{const r=await ask(p);s.cases=r;done()}catch(e){alert(e.message)}}
-function report(s){const since=new Date(Date.now()-31*864e5).toLocaleDateString('sv'),j=s.journal.filter(x=>x.date>=since).reverse();
+function report(s){const since=new Date(Date.now()-31864e5).toLocaleDateString('sv'),j=(s.journal||[]).filter(x=>x.date>=since).reverse();
 if(!j.length)return'За последний месяц записей в журнале нет.';
 const u=k=>uniq(j.flatMap(x=>x[k]||[]).filter(Boolean)),g=j.map(x=>+x.grade).filter(Boolean),avg=g.length?g.reduce((a,b)=>a+b)/g.length:0,miss=j.filter(x=>x.grade==='Не выполнено').length;
-const hw=(avg?`Средняя оценка ${avg.toFixed(1)}: ${avg>=4.5&&!miss?'задания выполняются уверенно.':'есть над чем поработать.'}`:'Оценок за этот период нет.')+(miss?` Не выполнено заданий: ${miss}.`:'')+(u('weak').length?' Сложности: '+u('weak').join('; ')+'.':'');
-return`⭐ Добрый день, ${s.parent||s.name}!\n\nОбщая динамика и Speaking (${s.name}, уроков: ${j.length})\n${u('notes').join(' ')||'Наблюдения по речи пока не записаны.'}\n\nТемы и словарь\nРазобрали: ${u('topic').join(', ')}. ${u('hard').length?'Продолжаем закреплять в речи: '+u('hard').join(', ')+'.':''}\n\nГрамматика и ошибки\n${u('errors').join('; ')||'Отдельные ошибки не отмечены.'}\n\nДомашняя работа\n${hw}\n\nСпасибо за поддержку! До встречи на занятиях.`}
-
-const out=(t,id)=>`<textarea id="${id}" rows="18">${esc(t)}</textarea><button class="main" onclick="copy($('${id}').value)">📋 Скопировать</button>`;
+const hw=(avg?Средняя оценка ${avg.toFixed(1)}: ${avg>=4.5&&!miss?'задания выполняются уверенно.':'есть над чем поработать.'}:'Оценок за этот период нет.')+(miss? Не выполнено заданий: ${miss}.:'')+(u('weak').length?' Сложности: '+u('weak').join('; ')+'.':'');
+return⭐ Добрый день, ${s.parent||s.name}!\n\nОбщая динамика и Speaking (${s.name}, уроков: ${j.length})\n${u('notes').join(' ')||'Наблюдения по речи пока не записаны.'}\n\nТемы и словарь\nРазобрали: ${u('topic').join(', ')}. ${u('hard').length?'Продолжаем закреплять в речи: '+u('hard').join(', ')+'.':''}\n\nГрамматика и ошибки\n${u('errors').join('; ')||'Отдельные ошибки не отмечены.'}\n\nДомашняя работа\n${hw}\n\nСпасибо за поддержку! До встречи на занятиях.}
+const out=(t,id)=><textarea id="${id}" rows="18">${esc(t)}</textarea><button class="main" onclick="copy($('${id}').value)">📋 Скопировать</button>;
+/* Библиотека и маршруты /
+const LV=['Starter','A1','A1+','A2','B1','B2','C1'];
+const lib=()=>db.library||(db.library=[]);
+const unitText=u=>[u.title,u.grammar,(u.vocab||[]).join(', ')].join(' | ');
+const parseUnits=t=>t.split('\n').map(x=>x.trim()).filter(Boolean).map(x=>{const[title,grammar='',w='']=x.split(/\s[|\t]\s*/);return{title,grammar,vocab:list(w),done:false}});
+function courseNew(){const title=prompt('Название учебника или курса');if(title){lib().push({id:'c'+Date.now(),title,level:pickLv,units:[]});done()}}
+function courseEdit(c){const t=prompt('Название курса',lib()[c].title);if(t){lib()[c].title=t;done()}}
+function courseDel(c){if(confirm('Удалить курс из библиотеки?')){lib().splice(c,1);done()}}
+function unitDlg(c,i){const a=c<0?cur().roadmap:lib()[c].units,u=a[i]||{title:'',grammar:'',vocab:[]};
+dialog(<h3>Урок</h3>${inp('Название урока/юнита','ut',u.title)}${inp('Темы (грамматика, навыки)','ug',u.grammar)}${inp('Слова через запятую','uw',(u.vocab||[]).join(', '))}<button class="main" onclick="unitSave(${c},${i})">Сохранить</button>)}
+function unitSave(c,i){if(!V('ut'))return alert('Введите название');const a=c<0?cur().roadmap:lib()[c].units;a[i]={done:false,...a[i],title:V('ut'),grammar:V('ug'),vocab:list(V('uw'))};$('dlg').close();done()}
+function unitMove(c,i,d){const a=lib()[c].units;if(a[i+d]){[a[i],a[i+d]]=[a[i+d],a[i]];done()}}
+function bulkDlg(c){dialog(<p>Один урок на строке: <b>Название | темы | слово, слово</b></p>${area('Вставьте список','bulk')}<button class="main" onclick="lib()[${c}].units.push(...parseUnits(V('bulk')));$('dlg').close();done()">Добавить</button>)}
+function courseOpts(l){return lib().filter(c=>c.level===l).map(c=><option value="${c.id}">${esc(c.title)}</option>).join('')}
+function applyRoute(){const c=lib().find(x=>x.id===$('rc').value);if(!c)return alert('Нет курса этого уровня');const s=cur();
+if(s.roadmap.length&&!confirm('Заменить текущий маршрут ученика?'))return;s.roadmap=c.units.map(u=>({...u,vocab:[...(u.vocab||[])],done:false}));done()}
+function take(i){const u=cur().roadmap[i];(db.drafts=db.drafts||{})[sid]={date:today(),topic:u.title+(u.grammar?' ('+u.grammar+')':''),vocab:(u.vocab||[]).join(', ')};tab=1;done()}
 const views=[
-s=>`<button onclick="theme(0)">+ Тематический урок в начало</button>`+s.roadmap.map((l,i)=>{const p=plan(s,l,i);return`<div class="box"><label><input type="checkbox" ${l.done?'checked':''} onchange="cur().roadmap[${i}].done=this.checked;done()"> <b>${i+1}. ${esc(l.title)}</b></label><div>${esc(l.grammar)}: ${esc(l.vocab.join(', '))}</div>${p.review?`<p class="tag">🔁 ${esc(p.review)}</p>`:''}<details><summary>План на ${s.dur} мин</summary><p class="pre">${esc(p.text)}</p><button onclick="lessonPrompt(${i})">Копировать промпт</button></details><button onclick="move(${i},-1)">↑</button> <button onclick="move(${i},1)">↓</button> <button onclick="theme(${i+1})">+ Урок после</button></div>`}).join(''),
-s=>`<div class="box">${area('Хаотичные заметки (без ИИ пишите «тема: …», «просели: …», «ошибки: …»)','chaos')}<button id="cb" onclick="chaos()">✨ Разобрать хаотичные заметки</button></div><div class="box"><label>Дата<input type="date" id="jd" value="${today()}"></label>${inp('Тема','jt')}<label>Оценка за ДЗ<select id="jg">${opts(['5','4','3','Не выполнено'],'5')}</select></label>${inp('Что просело в ДЗ','jw')}${inp('Вся лексика урока (через запятую)','jv')}${inp('Не запомнились / просели','jh')}${area('Ошибки на уроке','je')}${area('Speaking и общие заметки (попадут в отчёт родителю)','jn')}<button class="main" onclick="addLesson()">Сохранить урок</button></div>`+s.journal.map((j,i)=>`<div class="box"><b>${esc(j.date)}: ${esc(j.topic)}</b><p class="pre">${esc([['ДЗ',j.grade],['Просело',j.weak],['Лексика',j.vocab.join(', ')],['На повтор',j.hard.join(', ')],['Ошибки',j.errors],['Заметки',j.notes],['Для себя',j.memo]].filter(x=>x[1]).map(x=>x.join(': ')).join('\n'))}</p><button onclick="if(confirm('Удалить запись?')){cur().journal.splice(${i},1);done()}">Удалить</button></div>`).join(''),
-s=>`<div class="box">${s.words.map((w,i)=>`<p class="row tag ${w.hard?'hard':''}"><label><input type="checkbox" ${w.sel?'checked':''} onchange="cur().words[${i}].sel=this.checked;done()"> ${esc(w.w)}</label><button onclick="const w=cur().words[${i}];w.hard=!w.hard;done()">${w.hard?'Усвоено':'Просело'}</button><button onclick="cur().words.splice(${i},1);done()">✕</button></p>`).join('')||'Слова появятся после записи урока.'}<br><button class="main" onclick="if(!speakWords(cur()).length)return alert('Отметьте слова');cur().cases='';tab=3;done()">🎯 Собрать урок на Speaking-проверку</button></div>`,
-s=>speakWords(s).length?`<div class="box">${out(speakText(s)+(s.cases?'\n\n'+s.cases:''),'sp')} <button onclick="genCases()">${ai().key?'✨ Свежие кейсы через ИИ':'Копировать промпт для ИИ'}</button></div>`:'<div class="box">Выберите слова во вкладке «Копилка лексики».</div>',
-s=>`<div class="box">${out(s.reportText??report(s),'rep')} <button onclick="delete cur().reportText;done()">Собрать заново</button></div>`
+s=>{const l=LV.includes(s.level)?s.level:'A1';return<div class="box"><label>Уровень<select onchange="$('rc').innerHTML=courseOpts(this.value)">${opts(LV,l)}</select></label><label>Курс из библиотеки<select id="rc">${courseOpts(l)}</select></label><button class="main" onclick="applyRoute()">Применить маршрут</button> <button onclick="unitDlg(-1,cur().roadmap.length)">+ Пункт</button> <button onclick="theme(0)">+ Тематический урок в начало</button></div>+(s.roadmap||[]).map((u,i)=>{const p=plan(s,u,i);return<div class="box"><label><input type="checkbox" ${u.done?'checked':''} onchange="cur().roadmap[${i}].done=this.checked;done()"> <b>${i+1}. ${esc(u.title)}</b></label><div>${esc(u.grammar)}: ${esc((u.vocab||[]).join(', '))}</div>${p.review?🔁 ${esc(p.review)}:''}<details><summary>План на ${s.dur} мин</summary><p class="pre">${esc(p.text)}</p><button onclick="lessonPrompt(${i})">Копировать промпт</button></details><div class="row" style="margin-top:8px"><button class="main" onclick="take(${i})">Взять в урок</button><button onclick="unitDlg(-1,${i})">✏️</button><button onclick="move(${i},-1)">↑</button><button onclick="move(${i},1)">↓</button><button onclick="theme(${i+1})">+ После</button><button onclick="cur().roadmap.splice(${i},1);done()">✕</button></div></div>}).join('')},
+s=><div class="box">${area('Хаотичные заметки (без ИИ пишите «тема:…», «просели:…», «ошибки:…»)','chaos')}<button id="cb" onclick="chaos()">✨ Разобрать хаотичные заметки</button></div><div class="box"><label>Дата<input type="date" id="jd" value="${today()}"></label>${inp('Тема','jt')}<label>Оценка за ДЗ<select id="jg">${opts(['5','4','3','Не выполнено'],'5')}</select></label>${inp('Что просело в ДЗ','jw')}${inp('Вся лексика урока (через запятую)','jv')}${inp('Не запомнились / просели','jh')}${area('Ошибки на уроке','je')}${area('Speaking и общие заметки (попадут в отчёт родителю)','jn')}<button class="main" onclick="addLesson()">Сохранить урок</button></div>+(s.journal||[]).map((j,i)=><div class="box"><b>${esc(j.date)}: ${esc(j.topic)}</b><p class="pre">${esc([['ДЗ',j.grade],['Просело',j.weak],['Лексика',(j.vocab||[]).join(', ')],['На повтор',(j.hard||[]).join(', ')],['Ошибки',j.errors],['Заметки',j.notes],['Для себя',j.memo]].filter(x=>x[1]).map(x=>x.join(': ')).join('\n'))}</p><button onclick="if(confirm('Удалить запись?')){cur().journal.splice(${i},1);done()}">Удалить</button></div>).join(''),
+s=><div class="box">${(s.words||[]).map((w,i)=><input type="checkbox" ${w.sel?'checked':''} onchange="cur().words[${i}].sel=this.checked;done()"> ${esc(w.w)}${w.hard?'Усвоено':'Просело'}✕).join('')||'Слова появятся после записи урока.'}<br><button class="main" onclick="if(!speakWords(cur()).length)return alert('Отметьте слова');cur().cases='';tab=3;done()">🎯 Собрать урок на Speaking-проверку</button></div>,
+s=>speakWords(s).length?<div class="box">${out(speakText(s)+(s.cases?'\n\n'+s.cases:''),'sp')} <button onclick="genCases()">${ai().key?'✨ Свежие кейсы через ИИ':'Копировать промпт для ИИ'}</button></div>:'Выберите слова во вкладке «Копилка лексики».',
+s=><div class="box">${out(s.reportText??report(s),'rep')} <button onclick="delete cur().reportText;done()">Собрать заново</button></div>
 ];
 document.addEventListener('change',e=>{if(e.target.id==='rep'){cur().reportText=e.target.value;save()}});
-
-/* Копирование и импорт */
-function copy(t){navigator.clipboard.writeText(t).then(()=>alert('Скопировано'),()=>dialog(`<textarea rows="10">${esc(t)}</textarea>`))}
-function importDlg(){dialog(`${area('Вставьте JSON базы','imp')}<button class="main" onclick="importDb()">Заменить базу</button> `)}
-function importDb(){try{const d=JSON.parse(V('imp'));const ok=d.students.every(s=>s.id&&s.name&&Array.isArray(s.journal)&&Array.isArray(s.words)&&Array.isArray(s.roadmap));if(!ok)throw 0;if(confirm('Заменить всю базу, включая облачную?')){db=d;sid=null;$('dlg').close();done()}}catch(e){alert('Это не база из этого дневника')}}
-
-/* Конвертер старого дневника */
+function renderLib(){$('app').innerHTML=<div class="box"><h2>Библиотека материалов</h2><label>Уровень нового курса<select onchange="pickLv=this.value">${opts(LV,pickLv)}</select></label><button class="main" onclick="courseNew()">+ Курс</button></div>+lib().map((c,n)=><details class="box" id="c${n}"><summary><b>${esc(c.title)}</b> (${c.level}, уроков: ${c.units.length})</summary><div class="row" style="margin:8px 0"><select style="width:auto;margin:0" onchange="lib()[${n}].level=this.value;done()">${opts(LV,c.level)}</select><button onclick="courseEdit(${n})">✏️ Название</button><button onclick="courseDel(${n})">Удалить курс</button><button onclick="unitDlg(${n},${c.units.length})">+ Урок</button><button onclick="bulkDlg(${n})">📋 Быстрый импорт</button></div>${c.units.map((u,i)=>${i+1}. ${esc(unitText(u))}
+✏️ ↑ ↓ ✕).join('')}</details>).join('')}
+function render(){
+if(libOpen){const open=[...document.querySelectorAll('details[id][open]')].map(x=>x.id);renderLib();open.forEach(i=>$(i)&&($(i).open=true));return}
+const s=cur(),badge=x=>x.trial?'Пробный':'';
+if(!s){$('app').innerHTML=db.students.length?<p><button class="main" onclick="studentDlg()">+ Добавить ученика</button></p><div class="grid">${db.students.map(x=>${esc(x.name)} ${badge(x)}${esc(x.age)}, ${x.level}, ${esc(x.book)}, уроков: ${(x.journal||[]).length}Открыть ${x.trial?<button onclick="del('${esc(x.id)}')">Удалить</button>:''}).join('')}</div>:'Учеников пока нет.+ Добавить первого ученика';return}
+$('app').innerHTML=<div class="box"><h2>${esc(s.name)} ${badge(s)}</h2><p>Родитель: ${esc(s.parent)}. Возраст/класс: ${esc(s.age)}. ${s.level}, ${esc(s.book)}, ${s.dur} мин.<br>Цель: ${esc(s.goal)}</p>${s.about?${esc(s.about)}:''}<button onclick="studentDlg(1)">✏️ Редактировать</button> ${s.trial?'<button onclick="promote()">✅ В постоянные</button>':''} <button onclick="del('${esc(s.id)}')">Удалить</button></div> <div class="row box">${['Маршрут и Спираль слов','Журнал и ДЗ','Копилка лексики','Speaking-проверка','Отчет за месяц'].map((t,i)=>${t}).join('')}</div>${views[tab](s)};
+if(tab==1){const d=db.drafts?.[sid];if(d)for(const[i,k]of[['jd','date'],['jt','topic'],['jv','vocab'],['je','errors']])if(d[k]&&$(i))$(i).value=d[k]}
+}
+/* Копирование и импорт (включая старый формат) */
+function copy(t){navigator.clipboard.writeText(t).then(()=>alert('Скопировано'),()=>dialog(<textarea rows="10">${esc(t)}</textarea>))}
 function splitWords(t){const out=[];String(t||'').split('\n').map(x=>x.trim()).filter(Boolean).forEach(x=>{const p=out.at(-1);
 if(p&&/[а-яё]/i.test(x)&&!/[a-z]/i.test(x)&&/[a-z]/i.test(p)&&!/[а-яё]/i.test(p))out[out.length-1]=p+' — '+x;else out.push(x)});return uniq(out)}
 function convertOld(d){
@@ -183,44 +177,9 @@ for(const[w,v]of Object.entries(o.vs||{}))if(w.length<=80&&!w.includes('\t'))add
 return s});
 const drafts={};for(const[k,x]of Object.entries(d.drafts||{}))if(k.endsWith(':new'))drafts[k.split(':')[0]]={date:x.date,topic:x.topics,vocab:splitWords(x.vocab).join(', '),errors:x.errors,notes:''};
 return{students,drafts,library:db.library||[]}}
-
-importDlg=()=>dialog(`<p>Подходит и база старого дневника.</p><input type="file" accept=".json,.txt" onchange="this.files[0].text().then(t=>$('imp').value=t)">${area('или вставьте JSON','imp')}<button class="main" onclick="importDb()">Заменить базу</button> `);
-importDb=()=>{try{let d=JSON.parse(V('imp'));if(d.students.some(s=>s.lessons))d=convertOld(d);
-if(!d.students.every(s=>s.id&&s.name&&Array.isArray(s.journal)&&Array.isArray(s.words)&&Array.isArray(s.roadmap)))throw 0;
-const n=d.students.reduce((a,s)=>a+s.journal.length,0);
-if(confirm(`Заменить всю базу, включая облачную? Учеников: ${d.students.length}, уроков: ${n}`)){d.library??=db.library||[];db=d;sid=null;libOpen=false;$('dlg').close();done()}}catch(e){alert('Не удалось прочитать JSON')}};
-
-/* Библиотека материалов */
-const LV=['A1','A1+','A2','B1','B2'];
-let libOpen=false,pickLv='A1';
-const lib=()=>db.library??=[];
-const unitText=u=>[u.title,u.grammar,u.vocab.join(', ')].join(' | ');
-const parseUnits=t=>t.split('\n').map(x=>x.trim()).filter(Boolean).map(x=>{const[title,grammar='',w='']=x.split(/\s*[|\t]\s*/);return{title,grammar,vocab:list(w),done:false}});
-function courseNew(){const title=prompt('Название учебника или курса');if(title){lib().push({id:'c'+Date.now(),title,level:pickLv,units:[]});done()}}
-function courseEdit(c){const t=prompt('Название курса',lib()[c].title);if(t){lib()[c].title=t;done()}}
-function courseDel(c){if(confirm('Удалить курс из библиотеки?')){lib().splice(c,1);done()}}
-function unitDlg(c,i){const a=c<0?cur().roadmap:lib()[c].units,u=a[i]||{title:'',grammar:'',vocab:[]};
-dialog(`<h3>Урок</h3>${inp('Название урока/юнита','ut',u.title)}${inp('Темы (грамматика, навыки)','ug',u.grammar)}${inp('Слова через запятую','uw',u.vocab.join(', '))}<button class="main" onclick="unitSave(${c},${i})">Сохранить</button> `)}
-function unitSave(c,i){if(!V('ut'))return alert('Введите название');const a=c<0?cur().roadmap:lib()[c].units;a[i]={done:false,...a[i],title:V('ut'),grammar:V('ug'),vocab:list(V('uw'))};$('dlg').close();done()}
-function unitMove(c,i,d){const a=lib()[c].units;if(a[i+d]){[a[i],a[i+d]]=[a[i+d],a[i]];done()}}
-function bulkDlg(c){dialog(`<p>Один урок на строке: <b>Название | темы | слово, слово</b></p>${area('Вставьте список','bulk')}<button class="main" onclick="lib()[${c}].units.push(...parseUnits(V('bulk')));$('dlg').close();done()">Добавить</button> `)}
-function renderLib(){$('app').innerHTML=`<div class="box"><h2>Библиотека материалов</h2><label>Уровень нового курса<select onchange="pickLv=this.value">${opts(LV,pickLv)}</select></label><button class="main" onclick="courseNew()">+ Курс</button></div>`+lib().map((c,n)=>`<details class="box" id="c${n}"><summary><b>${esc(c.title)}</b> (уроков: ${c.units.length})</summary>
-<select onchange="lib()[${n}].level=this.value;done()">${opts(LV,c.level)}</select><button onclick="courseEdit(${n})">✏️ Название</button> <button onclick="courseDel(${n})">Удалить курс</button> <button onclick="unitDlg(${n},${c.units.length})">+ Урок</button> <button onclick="bulkDlg(${n})">📋 Быстрый импорт</button>
-${c.units.map((u,i)=>`<p>${i+1}. ${esc(unitText(u))}<br><button onclick="unitDlg(${n},${i})">✏️</button> <button onclick="unitMove(${n},${i},-1)">↑</button> <button onclick="unitMove(${n},${i},1)">↓</button> <button onclick="lib()[${n}].units.splice(${i},1);done()">✕</button></p>`).join('')}</details>`).join('')}
-
-/* Маршрут ученика */
-function courseOpts(l){return lib().filter(c=>c.level===l).map(c=>`<option value="${c.id}">${esc(c.title)}</option>`).join('')}
-function applyRoute(){const c=lib().find(x=>x.id===$('rc').value);if(!c)return alert('Нет курса этого уровня');const s=cur();
-if(s.roadmap.length&&!confirm('Заменить текущий маршрут ученика?'))return;s.roadmap=c.units.map(u=>({...u,vocab:[...u.vocab],done:false}));done()}
-function take(i){const u=cur().roadmap[i];(db.drafts??={})[sid]={date:today(),topic:u.title+(u.grammar?' ('+u.grammar+')':''),vocab:u.vocab.join(', ')};tab=1;done()}
-const oldRoute=views[0];
-views[0]=s=>{const l=LV.includes(s.level)?s.level:'A1';
-return`<div class="box"><label>Уровень<select onchange="$('rc').innerHTML=courseOpts(this.value)">${opts(LV,l)}</select></label><label>Курс из библиотеки<select id="rc">${courseOpts(l)}</select></label><button class="main" onclick="applyRoute()">Применить маршрут</button> <button onclick="unitDlg(-1,cur().roadmap.length)">+ Пункт</button>
-${s.roadmap.map((u,i)=>`<p>${i+1}. ${esc(u.title)}<br><button class="main" onclick="take(${i})">Взять в урок</button> <button onclick="unitDlg(-1,${i})">✏️</button> <button onclick="cur().roadmap.splice(${i},1);done()">✕</button></p>`).join('')}</div>`+oldRoute(s)};
-
-const oldRender=render;
-render=()=>{if(libOpen){const open=[...document.querySelectorAll('details[id][open]')].map(x=>x.id);renderLib();open.forEach(i=>$(i)&&($(i).open=true));return}
-oldRender();const s=cur();if(!s)return;
-if(s.about){const p=document.createElement('p');p.className='pre';p.textContent=s.about;$('app').firstElementChild.append(p)}
-if(tab==1){const d=db.drafts?.[sid];if(d)for(const[i,k]of[['jd','date'],['jt','topic'],['jv','vocab'],['je','errors']])if(d[k])$(i).value=d[k]}};
-</script></body></html>
+function importDlg(){dialog(<p>Подходит и старый, и новый JSON-файл.</p><input type="file" accept=".json,.txt" onchange="this.files[0].text().then(t=>$('imp').value=t)">${area('или вставьте JSON','imp')}<button class="main" onclick="importDb()">Заменить базу</button>)}
+function importDb(){try{let d=JSON.parse(V('imp'));if(d.students&&d.students.some(s=>s.lessons))d=convertOld(d);
+if(!d.students||!Array.isArray(d.students))throw 0;
+const n=d.students.reduce((a,s)=>a+(s.journal||[]).length,0);
+if(confirm(Загрузить базу? Учеников: ${d.students.length}, уроков: ${n})){d.library=d.library||db.library||[];db=d;sid=null;libOpen=false;$('dlg').close();done()}}catch(e){alert('Не удалось прочитать JSON')}}
+render();
